@@ -6,11 +6,11 @@ Usage: python3 test/run_tests.py bin/myshell
 import os
 import pty
 import re
-import select
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 SHELL = os.path.abspath(sys.argv[1])
@@ -46,20 +46,34 @@ class Terminal:
         if self.pid == 0:
             os.chdir(cwd)
             os.execve(SHELL, [SHELL], environment(cwd))
+        # Keep reading, as a real terminal does. On macOS the shell is otherwise
+        # blocked in tcsetattr() until its pending output has been read.
+        self.output = ""
+        self.seen = 0
+        self.reader = threading.Thread(target=self.read_all, daemon=True)
+        self.reader.start()
         self.expect(" > ")
+
+    def read_all(self):
+        while True:
+            try:
+                data = os.read(self.fd, 4096)
+            except OSError:
+                return
+            if not data:
+                return
+            self.output += data.decode(errors="replace")
 
     def send(self, text):
         os.write(self.fd, text.encode())
 
     def expect(self, text, timeout=4):
-        """Return (found, output so far)."""
-        out, end = "", time.time() + timeout
-        while text not in out and time.time() < end:
-            if select.select([self.fd], [], [], 0.1)[0]:
-                try:
-                    out += os.read(self.fd, 4096).decode(errors="replace")
-                except OSError:
-                    break
+        """Wait for text in the output that no earlier call has returned."""
+        end = time.time() + timeout
+        while text not in self.output[self.seen:] and time.time() < end:
+            time.sleep(0.02)
+        out = self.output[self.seen:]
+        self.seen += len(out)
         return text in out, out
 
     def close(self):
@@ -159,6 +173,14 @@ def test_terminal(d):
     time.sleep(0.3)
     ps = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout
     check("finished background jobs are reaped", ps.strip() == "", ps)
+
+    # No pause: Ctrl-C lands anywhere between Enter and the command starting.
+    for delay in (0, 0.0005, 0.001, 0.002, 0.005) * 4:
+        t.send("sleep 20\n")
+        time.sleep(delay)
+        t.send("\x03")
+        time.sleep(0.1)
+    step("Ctrl-C right after Enter", "echo o''k5\n", "ok5")
 
     step("Tab completes built-ins", "pinf\t\n", "Process Status")
     step("Tab completes paths", "cat sub/de\t\n", "deep-content")

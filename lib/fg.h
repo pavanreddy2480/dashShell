@@ -19,6 +19,8 @@ public:
     static void waitForeground(pid_t pgid, const std::vector<pid_t>& pids);
     // Collect finished background processes so they don't stay zombies.
     static void reapBackground();
+    // Put the terminal back in the mode the shell started with.
+    static void restoreTerminal();
     static bool interactive;
 };
 

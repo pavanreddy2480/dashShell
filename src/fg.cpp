@@ -74,9 +74,13 @@ void SYSCMD::waitForeground(pid_t pgid,const vector<pid_t>& pids){
     if(!interactive)return;
     tcsetpgrp(STDIN_FILENO,getpgrp());
     // A killed or stopped program may have left the terminal in an odd mode.
-    if(stopped||killed)tcsetattr(STDIN_FILENO,TCSADRAIN,&shellModes);
+    if(stopped||killed)restoreTerminal();
     if(stopped)cout<<"\n[Shell] Foreground process "<<pgid<<" stopped"<<endl;
     else if(interruptedJob)cout<<"\n[Shell] Foreground process "<<pgid<<" interrupted"<<endl;
+}
+
+void SYSCMD::restoreTerminal(){
+    if(interactive)tcsetattr(STDIN_FILENO,TCSANOW,&shellModes);
 }
 
 void SYSCMD::reapBackground(){

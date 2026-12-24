@@ -5,7 +5,7 @@
 #include <csignal>
 
 extern volatile std::sig_atomic_t atPrompt;     // set while readline() is running
-extern volatile std::sig_atomic_t interrupted;  // set by Ctrl-C while a built-in runs
+extern volatile std::sig_atomic_t interrupted;  // set by a Ctrl-C the prompt did not handle
 
 void signalHandler(int signum);
 

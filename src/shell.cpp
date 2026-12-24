@@ -40,12 +40,21 @@ void runLine(const string& line){
 void operate(const string& shell_home){
     SYSCMD::reapBackground();
     string prompt=buildPrompt(shell_home);
+    interrupted=0;
+    rl_done=0; // still set from the previous line otherwise
     atPrompt=1;
     char* input=readline(prompt.c_str());
     atPrompt=0;
     if(!input){cout<<endl;exit(0);}
     string line(input);
     free(input);
+    if(interrupted){
+        // Ctrl-C right after Enter: it may have cut short readline's reset of
+        // the terminal, so finish that and don't run the command.
+        SYSCMD::restoreTerminal();
+        cout<<endl;
+        return;
+    }
     if(line.find_first_not_of(" \t")==string::npos)return;
 
     add_history(line.c_str());

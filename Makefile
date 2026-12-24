@@ -1,10 +1,17 @@
 # Compiler and flags
 CXX = g++
-CXXFLAGS = -std=c++20 -Wall \
-    -I/opt/homebrew/opt/readline/include \
-    -Ilib \
-    -DREADLINE_LIBRARY
-LDFLAGS = -L/opt/homebrew/opt/readline/lib -lreadline -lncurses
+CXXFLAGS = -std=c++20 -Wall -Wextra -MMD -MP -Ilib
+LDFLAGS = -lreadline -lncurses
+
+# On macOS use Homebrew's Readline (the system one is libedit). Works for both
+# Apple Silicon and Intel; override with: make READLINE_PREFIX=/some/path
+ifeq ($(shell uname -s),Darwin)
+READLINE_PREFIX ?= $(firstword $(wildcard /opt/homebrew/opt/readline /usr/local/opt/readline))
+endif
+ifneq ($(READLINE_PREFIX),)
+CXXFLAGS += -I$(READLINE_PREFIX)/include
+LDFLAGS := -L$(READLINE_PREFIX)/lib $(LDFLAGS)
+endif
 
 # Directory variables
 SRC_DIR = src
@@ -22,10 +29,14 @@ OBJ = $(patsubst $(SRC_DIR)/%.cpp, $(OBJ_DIR)/%.o, $(SRC))
 TARGET = $(BIN_DIR)/myshell
 
 # Phony targets
-.PHONY: all clean dirs organize checksrc run
+.PHONY: all build clean organize checksrc run test
 
 # Default target
-all: dirs organize checksrc $(TARGET)
+# (a second make, so that files moved by organize are seen by $(wildcard))
+all: organize
+	@$(MAKE) --no-print-directory build
+
+build: checksrc $(TARGET)
 
 # Move stray .cpp files (from project root) into src/
 # Move stray libs (*.h, *.hpp) into lib/
@@ -59,16 +70,20 @@ $(TARGET): $(OBJ) | $(BIN_DIR)
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.cpp | $(OBJ_DIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-# Ensure directories exist
-dirs: | $(SRC_DIR) $(OBJ_DIR) $(BIN_DIR) $(HDR_DIR)
+# Rebuild objects when a header they include changes
+-include $(OBJ:.o=.d)
 
-$(SRC_DIR) $(OBJ_DIR) $(BIN_DIR) $(HDR_DIR):
+$(OBJ_DIR) $(BIN_DIR):
 	mkdir -p $@
 
 # Run target: build first, then run
-run: $(TARGET)
+run: all
 	@echo "🚀 Running $(TARGET)..."
 	@./$(TARGET)
+
+# Run the regression tests
+test: all
+	@python3 test/run_tests.py $(TARGET)
 
 # Clean build files
 clean:

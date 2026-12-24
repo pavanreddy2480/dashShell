@@ -1,96 +1,77 @@
-#include<fcntl.h>
-#include<sys/wait.h>
 #include<cstdlib>
+#include<cstdio>
 #include<iostream>
 #include<string>
-#include<unistd.h>
-#include<pwd.h>
-#include<limits.h>
-#include<csignal>
+#include<vector>
 #include<readline/readline.h>
 #include<readline/history.h>
 
 #include"parser.h"
 #include"user.h"
-#include"signal.h"
+#include"signals.h"
 #include"commands.h"
+#include"fg.h"
 #include"io.h"
 #include"pipes.h"
 #include"auto.h"
 
-volatile int killpid = -1;
-
 using namespace std;
-
 
 string history_file;
 
-void operate(string&shell_home,char*cwd){
-    string prompt=buildPrompt(shell_home);
-    char*input=readline(prompt.c_str());
-    if(!input)exit(0);
-    if(*input){add_history(input);stifle_history(20);write_history(history_file.c_str());}
-    string line(input);
-    free(input);
-    if(line=="exit"){
-        exit(0);
-    }
-
-    if(line.rfind("history",0)==0){
-        int num=10;string cmd;
-        istringstream iss(line);
-        iss>>cmd;
-        if(iss>>num){}
-        HIST_ENTRY**hist_list=history_list();
-        if(hist_list){
-            int start=max(0,history_length-num);
-            for(int i=start;i<history_length;i++){
-                cout<<i+1<<" "<<hist_list[i]->line<<endl;
-            }
-        }
+void runLine(const string& line){
+    vector<Pipeline> jobs;
+    string error;
+    if(!Parser::parse(line,jobs,error)){
+        cerr<<"syntax error: "<<error<<endl;
         return;
     }
-
-    istringstream ss(line);
-    string command;
-    while(getline(ss,command,';')){
-        if(command.empty())continue;
-        auto parsed=Parser::parse(command);
-        if(parsed.empty())continue;
-        if(parsed.size()>1){
-            Pipes::run(parsed,cwd,shell_home);
-        }else{
-            if(parsed[0].inputFile.empty()&&parsed[0].outputFile.empty())
-                customCommands::cmd(parsed[0].argv,cwd,shell_home);
-            IO::execute(parsed[0]);
-        }
+    interrupted=0;
+    for(const auto& job:jobs){
+        if(interrupted)break;
+        const Command& first=job.commands[0];
+        // A lone built-in runs in the shell itself so that cd and exit take effect.
+        if(job.commands.size()==1&&!job.background&&!first.argv.empty()&&customCommands::isBuiltin(first.argv[0]))
+            IO::runBuiltin(first);
+        else Pipes::run(job);
     }
-    
 }
+
+void operate(const string& shell_home){
+    SYSCMD::reapBackground();
+    string prompt=buildPrompt(shell_home);
+    atPrompt=1;
+    char* input=readline(prompt.c_str());
+    atPrompt=0;
+    if(!input){cout<<endl;exit(0);}
+    string line(input);
+    free(input);
+    if(line.find_first_not_of(" \t")==string::npos)return;
+
+    add_history(line.c_str());
+    write_history(history_file.c_str());
+    runLine(line);
+}
+
 int main(){
-    signal(SIGINT,signalHandler);
-    signal(SIGTSTP,signalHandler);
-    signal(SIGCHLD,signalHandler);
+    SYSCMD::init();
     setupAutocomplete();
 
-    char cwd[1024];
-    getcwd(cwd,sizeof(cwd));
-    string shell_home=cwd;
-
+    string shell_home=currentDir();
     history_file=shell_home+"/.myshell_history";
 
     cout<<R"(
-     _           _     
-  __| | __ _ ___| |__  
- / _` |/ _` / __| '_ \ 
+     _           _
+  __| | __ _ ___| |__
+ / _` |/ _` / __| '_ \
 | (_| | (_| \__ \ | | |
  \__,_|\__,_|___/_| |_|
 
     )"<<endl;
 
-    read_history(history_file.c_str());
+    using_history();
     stifle_history(20);
-    
-    while(true)operate(shell_home,cwd);
-    return 0;
+    read_history(history_file.c_str());
+
+    while(true)operate(shell_home);
 }

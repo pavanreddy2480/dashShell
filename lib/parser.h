@@ -1,22 +1,34 @@
-// parser.h
-#include <bits/stdc++.h>
 #ifndef PARSER_H
 #define PARSER_H
-using namespace std;
+
+#include <string>
+#include <vector>
 
 struct Command {
-    vector<string> argv;
-    string inputFile="";
-    string outputFile="";
-    bool append=false;
+    std::vector<std::string> argv;
+    std::string inputFile;
+    std::string outputFile;
+    bool append = false;
+};
+
+// One or more commands joined by '|', optionally ended by '&'.
+struct Pipeline {
+    std::vector<Command> commands;
+    bool background = false;
 };
 
 class Parser {
 public:
-    static vector<Command> parse(const string &line);
+    // Splits a whole input line. Returns false and sets `error` when the line
+    // is malformed, in which case nothing should be run.
+    static bool parse(const std::string& line, std::vector<Pipeline>& result, std::string& error);
 
 private:
-    static Command parseCommand(const string &cmd);
-    static vector<string> split_tokens(const string &cmd);
+    struct Token {
+        std::string text;
+        bool isOperator;
+    };
+    static bool tokenize(const std::string& line, std::vector<Token>& tokens, std::string& error);
 };
+
 #endif

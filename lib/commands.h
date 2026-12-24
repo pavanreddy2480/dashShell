@@ -6,9 +6,10 @@
 
 class customCommands {
 public:
-    static std::string prevDir; 
-    static void cmd(std::vector<std::string> &s, char buff[], std::string home_dir);
+    static std::string prevDir;
+    static void cmd(const std::vector<std::string>& s);
     static bool isBuiltin(const std::string& cmd);
+    static const std::vector<std::string>& builtins();
 };
 
 #endif

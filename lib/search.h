@@ -1,9 +1,8 @@
 #ifndef SEARCH_HPP
 #define SEARCH_HPP
 
-#include <vector>
 #include <string>
-#include <iostream>
+#include <vector>
 
 class SEARCH {
 public:

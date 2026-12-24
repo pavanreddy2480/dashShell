@@ -1,7 +1,11 @@
-#pragma once
+#ifndef PIPES_H
+#define PIPES_H
+
 #include "parser.h"
 
 class Pipes {
 public:
-    static void run(const std::vector<Command>& cmds, char buff[], std::string home_dir);
+    static void run(const Pipeline& job);
 };
+
+#endif

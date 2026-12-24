@@ -1,24 +1,31 @@
 #include "user.h"
+#include <climits>
+#include <cstdlib>
 #include <unistd.h>
 #include <pwd.h>
-#include <limits.h>
-#include <string>
 using namespace std;
 
-string buildPrompt(string shell_home) {
-    char hostname[1000];
-    gethostname(hostname,sizeof(hostname));
+// Empty if the current directory can't be read (e.g. it was deleted).
+string currentDir(){
+    char* cwd=getcwd(nullptr,0);
+    if(!cwd)return "";
+    string result=cwd;
+    free(cwd);
+    return result;
+}
 
-    struct passwd *pw=getpwuid(getuid());
-    string username=pw->pw_name;
+string buildPrompt(const string& shell_home){
+    char hostname[1024];
+    if(gethostname(hostname,sizeof(hostname))!=0)hostname[0]='\0';
+    hostname[sizeof(hostname)-1]='\0';
 
-    char cwd[10000];
-    getcwd(cwd,sizeof(cwd));
+    struct passwd* pw=getpwuid(getuid());
+    string username=pw?pw->pw_name:to_string(getuid());
 
-    string cdStr(cwd);
+    string dir=currentDir();
+    if(dir.empty())dir="?";
+    else if(dir==shell_home)dir="~";
+    else if(dir.find(shell_home+"/")==0)dir.replace(0,shell_home.size(),"~");
 
-    if(cdStr==shell_home) cdStr="~";
-    else if(cdStr.find(shell_home+"/")==0) cdStr.replace(0,shell_home.size(),"~");
-
-    return username+"@"+hostname+":"+cdStr+" > ";
+    return username+"@"+hostname+":"+dir+" > ";
 }

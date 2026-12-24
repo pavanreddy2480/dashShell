@@ -1,65 +1,68 @@
 #include"auto.h"
+#include"commands.h"
+#include<cstdio>
+#include<cstdlib>
+#include<cstring>
+#include<sstream>
+#include<string>
+#include<vector>
 #include<dirent.h>
 #include<sys/stat.h>
 #include<unistd.h>
-#include<cstdlib>
-#include<cstring>
-#include<vector>
-#include<string>
-#include<sstream>
 #include<readline/readline.h>
-#include<readline/history.h>
 using namespace std;
 
-static vector<string>collectMatches(const string&prefix,bool searchPath){
-    vector<string>results;
-    if(searchPath){
-        char*pathEnv=getenv("PATH");
-        if(!pathEnv) return results;
-        string pathStr(pathEnv);
-        stringstream ss(pathStr);
-        string dir;
-        while(getline(ss,dir,':')){
-            DIR*dp=opendir(dir.c_str());
-            if(!dp) continue;
-            struct dirent*ent;
-            while((ent=readdir(dp))!=NULL){
-                string name(ent->d_name);
-                if(name.rfind(prefix,0)==0) results.push_back(name);
-            }
-            closedir(dp);
-        }
-    }else{
-        DIR*dp=opendir(".");
-        if(!dp) return results;
-        struct dirent*ent;
+static bool isProgram(const string& path){
+    struct stat st;
+    return stat(path.c_str(),&st)==0&&S_ISREG(st.st_mode)&&access(path.c_str(),X_OK)==0;
+}
+
+static vector<string> collectCommands(const string& prefix){
+    vector<string> results;
+    for(const auto& name:customCommands::builtins())
+        if(name.rfind(prefix,0)==0)results.push_back(name);
+
+    const char* pathEnv=getenv("PATH");
+    if(!pathEnv)return results;
+    stringstream ss(pathEnv);
+    string dir;
+    while(getline(ss,dir,':')){
+        DIR* dp=opendir(dir.c_str());
+        if(!dp)continue;
+        struct dirent* ent;
         while((ent=readdir(dp))!=NULL){
             string name(ent->d_name);
-            if(name.rfind(prefix,0)==0) results.push_back(name);
+            if(name.rfind(prefix,0)==0&&isProgram(dir+"/"+name))results.push_back(name);
         }
         closedir(dp);
     }
-    return results;
+    return results; // readline removes duplicates
 }
 
-static int startPos=0;
-
-static char*completionGenerator(const char*text,int state){
-    static vector<string>candidates;
+static char* commandGenerator(const char* text,int state){
+    static vector<string> candidates;
     static size_t idx;
     if(state==0){
-        candidates.clear();
+        candidates=collectCommands(text);
         idx=0;
-        candidates=collectMatches(text,startPos==0);
     }
-    if(idx<candidates.size()) return strdup(candidates[idx++].c_str());
+    if(idx<candidates.size())return strdup(candidates[idx++].c_str());
     return NULL;
 }
 
-char**myCompletion(const char*text,int start,int end){
+// True if the word starting at `start` is the first word of a command.
+static bool isCommandPosition(int start){
+    int i=start-1;
+    while(i>=0&&(rl_line_buffer[i]==' '||rl_line_buffer[i]=='\t'))i--;
+    return i<0||strchr("|;&",rl_line_buffer[i])!=NULL;
+}
+
+char** myCompletion(const char* text,int start,int /*end*/){
+    // Returning NULL falls back to readline's file name completion, which
+    // understands paths such as src/sh and ~/no.
+    if(strchr(text,'/')||text[0]=='~'||!isCommandPosition(start))return NULL;
     rl_attempted_completion_over=1;
-    startPos=start;
-    return rl_completion_matches(text,completionGenerator);
+    return rl_completion_matches(text,commandGenerator);
 }
 
 void setupAutocomplete(){
